@@ -1,0 +1,7 @@
+.env
+.venv/
+videos/
+cloudflared.exe
+.trans_cache.json
+.tmp/
+__pycache__/

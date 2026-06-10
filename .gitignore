@@ -32,6 +32,8 @@ yarn-error.*
 
 # local env files
 .env*.local
+.env
+server/.env
 
 # typescript
 *.tsbuildinfo
@@ -41,3 +43,9 @@ example
 # generated native folders
 /ios
 /android
+
+# 스크래치/아티팩트 (소스 아님)
+rnk.tgz
+urls.txt
+preview-bocchi.html
+server/.tmp_req.json
