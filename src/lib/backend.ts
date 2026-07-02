@@ -99,7 +99,7 @@ export async function analyzeText(url: string, text: string, context = ''): Prom
 export async function analyzeUrl(
   url: string,
   videoUrl: string,
-  opts: { accurate?: boolean; context?: string; start?: number; end?: number } = {}
+  opts: { accurate?: boolean; context?: string; start?: number; end?: number; geminiKey?: string } = {}
 ): Promise<BackendResult> {
   const r = await fetch(`${base(url)}/analyze-url`, {
     method: 'POST',
@@ -108,6 +108,7 @@ export async function analyzeUrl(
       url: videoUrl,
       accurate: opts.accurate ?? false,
       context: opts.context ?? '',
+      gemini_key: opts.geminiKey ?? null,
       start: opts.start ?? null,
       end: opts.end ?? null,
     }),

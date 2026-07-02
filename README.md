@@ -15,6 +15,16 @@ npm start          # 개발 서버 실행
 터미널에 뜨는 **QR 코드를 휴대폰 [Expo Go](https://expo.dev/go) 앱으로 스캔**하면 바로 실행됩니다.
 (웹 미리보기는 `w`, 안드로이드 에뮬레이터는 `a` 키)
 
+## ⚠️ 영상/링크 분석을 쓰려면 — 내 Gemini API 키 필요
+
+"애니 보며 공부"(유튜브 링크·영상 파일·작품명 분석)는 **각자 본인의 무료 Gemini API 키**로 동작합니다. 서버 비용 없이 각자 한도를 쓰는 구조라, **키를 넣지 않으면 링크 분석이 되지 않습니다.**
+
+1. [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey) 에서 구글 로그인 → **Create API key** → 키 복사 (무료)
+2. 앱 하단 **[설정] 탭** → "내 Gemini API 키"에 붙여넣기 → 저장
+3. (선택) 자막 분석·음성 받아쓰기는 PC에서 돌리는 **분석 서버**(`server/` 폴더, FastAPI)가 필요합니다. `server/README.md` 참고. 설정 탭에서 서버 주소도 입력하세요.
+
+> 키와 서버 주소는 기기 내 `AsyncStorage`에만 저장되고, 코드/저장소에는 올라가지 않습니다.
+
 ### 다른 네트워크(원격)에서 테스트
 
 폰과 PC가 **같은 와이파이가 아닐 때**(모바일 데이터, 원격 근무 등)는 터널 모드:
@@ -46,11 +56,13 @@ src/
 ├─ app/                      # expo-router 파일 기반 라우팅
 │  ├─ _layout.tsx            # 루트 Stack (탭 + 상세)
 │  ├─ (tabs)/
-│  │  ├─ _layout.tsx         # 하단 4탭 네비게이션
+│  │  ├─ _layout.tsx         # 하단 5탭 네비게이션
 │  │  ├─ index.tsx           # 홈 (브랜드/통계/오늘의 성지)
 │  │  ├─ seichi.tsx          # 🗺️ 성지순례 지도 (MVP)
 │  │  ├─ nihongo.tsx         # 일본어 (Phase 2)
-│  │  └─ kaiwa.tsx           # 회화 (Phase 3)
+│  │  ├─ kaiwa.tsx           # 회화 (Phase 3)
+│  │  └─ settings.tsx        # ⚙️ 설정 (내 Gemini 키 · 분석 서버 주소)
+│  ├─ custom-scene.tsx       # 원하는 장면으로 배우기 (링크/파일/작품명 → 분석)
 │  └─ spot/[id].tsx          # 성지 상세 화면
 ├─ components/
 │  └─ pilgrimage-map.tsx     # Leaflet + WebView 지도 (API 키 불필요)

@@ -33,7 +33,6 @@ import {
   loadBackendUrl,
   loadGeminiKey,
   saveBackendUrl,
-  saveGeminiKey,
   type BackendLine,
   type BackendResult,
 } from '@/lib/backend';
@@ -243,7 +242,7 @@ export default function CustomSceneScreen() {
               episode: ident?.episode,
               anime: ident?.anime,
             })
-          : await analyzeUrl(backendUrl, urlInput.trim(), { accurate, context, start, end });
+          : await analyzeUrl(backendUrl, urlInput.trim(), { accurate, context, geminiKey, start, end });
       if (res.lines && res.lines.length) {
         const more = normLines(res.lines);
         setLines((prev) => [...(prev ?? []), ...more]);
@@ -282,6 +281,10 @@ export default function CustomSceneScreen() {
         setError('작품·화수 직접 입력 · 유튜브 링크 · 영상 파일 · 대사 중 하나를 입력해 주세요.');
         return;
       }
+      if (hasUrl && !geminiKey.trim()) {
+        setError('🔑 링크 분석은 내 Gemini API 키가 필요해요. [설정] 탭에서 키를 입력해 주세요 (무료 발급).');
+        return;
+      }
       setBusy(true);
       setStatus(
         hasTitle || hasFile
@@ -307,7 +310,13 @@ export default function CustomSceneScreen() {
         } else if (hasText) {
           res = await analyzeText(backendUrl, transcript, context);
         } else {
-          res = await analyzeUrl(backendUrl, urlInput.trim(), { accurate, context, start: 0, end: FIRST_SEG });
+          res = await analyzeUrl(backendUrl, urlInput.trim(), {
+            accurate,
+            context,
+            geminiKey,
+            start: 0,
+            end: FIRST_SEG,
+          });
         }
         setBusy(false);
         if (res.error) {
@@ -407,7 +416,6 @@ export default function CustomSceneScreen() {
 
   async function verifyBackend() {
     await saveBackendUrl(backendUrl);
-    await saveGeminiKey(geminiKey);
     setHealth(null);
     setHealth(await checkHealth(backendUrl));
   }
@@ -703,18 +711,8 @@ export default function CustomSceneScreen() {
                 autoCorrect={false}
               />
               <ThemedText type="small" themeColor="textSecondary">
-                내 Gemini API 키 (선택) — 자막없는 영상 분석에 사용. 무료 발급: aistudio.google.com
+                🔑 내 Gemini API 키는 [설정] 탭에서 관리해요 {geminiKey.trim() ? '(등록됨 ✅)' : '(미등록 — 링크 분석하려면 필요)'}
               </ThemedText>
-              <TextInput
-                style={[styles.input, { color: theme.text, backgroundColor: theme.background }]}
-                placeholder="AIza... (없으면 서버 기본 키 사용)"
-                placeholderTextColor={theme.textSecondary}
-                value={geminiKey}
-                onChangeText={setGeminiKey}
-                autoCapitalize="none"
-                autoCorrect={false}
-                secureTextEntry
-              />
               <Pressable style={styles.smallBtn} onPress={verifyBackend}>
                 <ThemedText type="smallBold" style={{ color: '#fff' }}>
                   저장 & 연결 확인

@@ -355,7 +355,7 @@ def gemini_transcribe_audio(path: str, context: str = "") -> list[tuple[float | 
     return out
 
 
-def gemini_audio_lesson(path: str, context: str = ""):
+def gemini_audio_lesson(path: str, context: str = "", api_key=None):
     """오디오 → (받아쓰기 + 한국어 번역 + 단어뜻)을 한 번의 Gemini 호출로 (속도↑)."""
     import base64
     import time
@@ -383,7 +383,7 @@ def gemini_audio_lesson(path: str, context: str = ""):
             "generationConfig": {"responseMimeType": "application/json", "temperature": 0.2},
         }
     ).encode("utf-8")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_KEY}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={api_key or GEMINI_KEY}"
     req_obj = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
     resp = None
     for attempt in range(2):
@@ -581,9 +581,11 @@ def parse_vtt(path: str) -> list[tuple[float | None, str]]:
 
 
 # ── 유튜브 ──
-def fetch_subtitles(url: str, wd: str) -> list[tuple[float | None, str]] | None:
+def fetch_subtitles(url: str, wd: str, auto: bool = False) -> list[tuple[float | None, str]] | None:
+    # auto=False: 사람이 만든 수동 자막만(가장 정확). auto=True: 유튜브 자동자막(저품질, 폴백용).
     out_tmpl = os.path.join(wd, "%(id)s.%(ext)s")
-    cmd = ["python", "-m", "yt_dlp", "--skip-download", "--write-subs", "--write-auto-subs",
+    sub_flag = "--write-auto-subs" if auto else "--write-subs"
+    cmd = ["python", "-m", "yt_dlp", "--skip-download", sub_flag,
            "--sub-langs", "ja.*,ja", "--sub-format", "vtt", "-o", out_tmpl, url]
     try:
         subprocess.run(cmd, cwd=wd, capture_output=True, timeout=120)
@@ -687,6 +689,7 @@ class UrlReq(BaseModel):
     url: str
     accurate: bool = False  # True면 Gemini 음성인식(정확, 고유명사·동음이의 잡음)
     context: str = ""  # 작품·등장인물·고유명사 힌트
+    gemini_key: str | None = None  # 사용자 키 (각자 본인 키 — 없으면 서버 .env)
     start: float | None = None  # 구간 분석 시작 초
     end: float | None = None  # 구간 분석 끝 초
 
@@ -707,7 +710,8 @@ def analyze_text(req: TextReq):
     return {"source": "text", "lines": make_lines(timed, req.context)}
 
 
-_SUB_CACHE: dict[str, list] = {}  # url → 자막 timed (구간 스트리밍 시 매번 재다운 방지)
+_SUB_CACHE: dict[str, list] = {}  # url → 수동자막 timed (구간 스트리밍 시 매번 재다운 방지)
+_AUTOSUB_CACHE: dict[str, list] = {}  # url → 자동자막 timed (폴백용)
 
 
 def _seg_filter(merged, req):
@@ -721,24 +725,25 @@ def _seg_filter(merged, req):
 @app.post("/analyze-url")
 def analyze_url(req: UrlReq):
     note = ""
+    key = (req.gemini_key or "").strip() or GEMINI_KEY or None
     with tempfile.TemporaryDirectory() as wd:
-        # 1) 자막 우선 — 있으면 가장 정확(사람/유튜브가 만든 실제 텍스트). AI 받아쓰기보다 정확.
+        # 1) 수동 자막(사람이 만든 것) 우선 — 가장 정확
         timed = _SUB_CACHE.get(req.url)
         if timed is None:
-            timed = fetch_subtitles(req.url, wd)
+            timed = fetch_subtitles(req.url, wd, auto=False)
             if timed:
                 _SUB_CACHE[req.url] = timed  # 같은 영상 다음 구간은 재다운 없이 필터만
         if timed:
             merged = _seg_filter(merge_to_sentences(timed), req)
             return {
                 "source": "subtitle",
-                "lines": make_lines(merged, req.context, use_llm=True),  # 번역=Gemini+Google폴백
+                "lines": make_lines(merged, req.context, use_llm=True, api_key=key),
                 "duration": get_duration(req.url) if not req.start else None,
                 "note": note,
             }
 
-        # 2) 자막 없음 → 정확 모드: Gemini 오디오 받아쓰기
-        if req.accurate and GEMINI_KEY:
+        # 2) 수동 자막 없음 + 정확 모드 → Gemini 오디오 받아쓰기 (유튜브 자동자막보다 훨씬 정확)
+        if req.accurate and key:
             try:
                 if req.end and req.end > (req.start or 0):
                     audio = download_section_audio(req.url, req.start or 0, req.end, wd)
@@ -747,7 +752,7 @@ def analyze_url(req: UrlReq):
                     audio = download_audio(req.url, wd)
                     offset = 0.0
                 if audio:
-                    audio_lines, gwords = gemini_audio_lesson(audio, req.context)
+                    audio_lines, gwords = gemini_audio_lesson(audio, req.context, api_key=key)
                     if offset:
                         for d in audio_lines:
                             try:
@@ -755,6 +760,13 @@ def analyze_url(req: UrlReq):
                                     d["start"] = float(d["start"]) + offset
                             except Exception:
                                 pass
+                    # 연속 중복 대사 제거 (가끔 같은 줄을 반복함)
+                    _dd = []
+                    for d in audio_lines or []:
+                        if _dd and (d.get("jp") or "").strip() == (_dd[-1].get("jp") or "").strip():
+                            continue
+                        _dd.append(d)
+                    audio_lines = _dd
                     if audio_lines:
                         dur = get_duration(req.url) if not req.start else None
                         return {"source": "gemini-audio", "lines": make_lines_from_audio(audio_lines, gwords), "duration": dur, "note": note}
@@ -765,7 +777,22 @@ def analyze_url(req: UrlReq):
                 else:
                     note = f"AI 받아쓰기 실패: {msg[:80]}"
 
-        # 3) 자막도 Gemini도 없으면 → Whisper(ASR)
+        # 3) 유튜브 자동자막 (무료 폴백 — 정확 모드 꺼졌거나 Gemini 실패/키 없음)
+        timed = _AUTOSUB_CACHE.get(req.url)
+        if timed is None:
+            timed = fetch_subtitles(req.url, wd, auto=True)
+            if timed:
+                _AUTOSUB_CACHE[req.url] = timed
+        if timed:
+            merged = _seg_filter(merge_to_sentences(timed), req)
+            return {
+                "source": "subtitle",
+                "lines": make_lines(merged, req.context, use_llm=True, api_key=key),
+                "duration": get_duration(req.url) if not req.start else None,
+                "note": note or "유튜브 자동자막이라 부정확할 수 있어요. '정확 모드'를 켜면 AI가 직접 들어 더 정확해져요.",
+            }
+
+        # 4) 자막도 Gemini도 없으면 → Whisper(ASR)
         try:
             timed = transcribe_url(req.url, wd)
         except ImportError:
@@ -776,7 +803,7 @@ def analyze_url(req: UrlReq):
             return {"error": "empty", "message": "자막도 음성도 분석하지 못했어요. 정확 모드를 켜보세요.", "note": note}
         return {
             "source": "asr",
-            "lines": make_lines(_seg_filter(merge_to_sentences(timed), req), req.context, use_llm=True),
+            "lines": make_lines(_seg_filter(merge_to_sentences(timed), req), req.context, use_llm=True, api_key=key),
             "duration": get_duration(req.url) if not req.start else None,
             "note": note,
         }
